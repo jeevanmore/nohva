@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5f5f2" />
+    <title>Nohva</title>
+  </head>
+  <body>
+    <div id="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <img class="brand-mark" src="/nohva-icon-32.png" alt="" />
+          <div class="brand-copy"><span class="brand-name">Nohva</span><span class="brand-tagline">Notes. Ideas. New beginnings.</span></div>
+        </div>
+        <div class="sidebar-actions">
+          <button id="new-note" class="primary-button" title="New note (Ctrl+N)"><span>＋</span> New note <kbd class="shortcut-hint">Ctrl+N</kbd></button>
+          <label class="search-wrap"><span>⌕</span><input id="search" type="search" placeholder="Search notes… (Ctrl+F)" autocomplete="off"></label>
+        </div>
+        <div class="list-heading"><span>YOUR NOTES</span><button id="today-link" class="text-button">Today</button></div>
+        <div id="notes-list" class="notes-list"></div>
+        <div class="sidebar-footer">
+          <button id="folder-button" class="utility-button"><span>▱</span> Notes folder</button>
+          <button id="theme-button" class="utility-button"><span>◐</span> Toggle appearance</button>
+          <button id="about-button" class="utility-button"><span>ⓘ</span> About Nohva</button>
+        </div>
+      </aside>
+      <main class="workspace">
+        <header class="topbar"><div id="breadcrumb" class="breadcrumb">Today <span>/</span> New note</div><div class="top-actions"><span id="save-state" class="save-state">All changes saved</span><button id="open-folder" class="icon-button" title="Open notes folder">↗</button></div></header>
+        <section class="editor-shell">
+          <div class="date-label" id="date-label"></div>
+          <input id="note-title" class="title-input" type="text" placeholder="Untitled note" maxlength="120" />
+          <textarea id="editor" class="editor" placeholder="Start writing…
+
+Your notes are saved as plain text files on this device." spellcheck="true"></textarea>
+          <footer class="editor-footer"><span id="file-label">No note selected</span><span id="word-count">0 words</span></footer>
+        </section>
+      </main>
+    </div>
+    <dialog id="about-dialog" class="note-dialog about-dialog">
+      <div class="about-content">
+        <img src="/nohva-icon-32.png" alt="Nohva icon" class="about-mark" />
+        <h2>Nohva</h2>
+        <p class="about-tagline">Notes. Ideas. New beginnings.</p>
+        <p class="about-description">A simple, private space for your thoughts. Your notes stay on your device as ordinary text files.</p>
+        <p class="about-version">Version 0.2.0</p>
+        <div class="dialog-actions"><button id="about-close" class="dialog-button" type="button">Close</button></div>
+      </div>
+    </dialog>
+    <dialog id="note-dialog" class="note-dialog">
+      <div class="dialog-content">
+        <h2 id="dialog-title">Rename note</h2>
+        <p id="dialog-message"></p>
+        <input id="rename-input" class="dialog-input" type="text" maxlength="120" autocomplete="off" />
+        <div class="dialog-actions">
+          <button id="dialog-cancel" class="dialog-button secondary" type="button">Cancel</button>
+          <button id="dialog-confirm" class="dialog-button" type="button">Save title</button>
+        </div>
+      </div>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,47 @@
+# Node.js dependencies
+node_modules/
+
+# Vite build output
+dist/
+
+# Rust build output
+src-tauri/target/
+
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# IDE settings
+.vscode/
+.idea/
+
+# Generated installer packages
+*.deb
+*.rpm
+*.AppImage
+*.exe
+*.msi
+*.dmg
+
+# Temporary files
+*.tmp
+*.bak
+/src-tauri/gen/schemas/
+
+# Backup and editor temporary files
+*.backup
+*.orig
+*.swp
+*.swo
+*~
