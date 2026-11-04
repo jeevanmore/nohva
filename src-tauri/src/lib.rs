@@ -115,14 +115,31 @@ fn set_notes_dir(path: String, state: State<AppState>) -> Result<(), String> {
     let dir = PathBuf::from(path);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let canonical = dir.canonicalize().map_err(|e| e.to_string())?;
-    let settings = settings_file()?;
-    let payload = serde_json::json!({ "notes_dir": canonical.to_string_lossy() });
-    fs::write(
-        settings,
-        serde_json::to_vec_pretty(&payload).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+
+    let settings_path = settings_file()?;
+
+    let mut settings: serde_json::Value = match fs::read_to_string(&settings_path) {
+        Ok(raw) => serde_json::from_str(&raw)
+            .map_err(|e| format!("Could not parse application settings: {e}"))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::json!({})
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+
+    let settings_object = settings
+        .as_object_mut()
+        .ok_or("Application settings must be a JSON object")?;
+
+    settings_object.insert(
+        "notes_dir".into(),
+        serde_json::json!(canonical.to_string_lossy()),
+    );
+
+    save_app_settings(&settings)?;
+
     *state.notes_dir.lock().map_err(|e| e.to_string())? = canonical;
+
     Ok(())
 }
 
@@ -291,6 +308,130 @@ fn create_today_note(state: State<AppState>) -> Result<String, String> {
         }
     }
     Err("Too many notes created for today".into())
+}
+
+fn save_app_settings(value: &serde_json::Value) -> Result<(), String> {
+    let path = settings_file()?;
+    let bytes = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
+
+    let mut file = AtomicWriteFile::open(&path)
+        .map_err(|e| format!("Could not create settings temporary file: {e}"))?;
+
+    file.write_all(&bytes)
+        .map_err(|e| format!("Could not write settings: {e}"))?;
+
+    file.sync_all()
+        .map_err(|e| format!("Could not sync settings: {e}"))?;
+
+    file.commit()
+        .map_err(|e| format!("Could not commit settings: {e}"))?;
+
+    Ok(())
+}
+
+fn is_valid_note_filename(path: &Path) -> bool {
+    if path.extension().and_then(|s| s.to_str()) != Some("txt") {
+        return false;
+    }
+
+    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+    let date_part = name.get(..10).unwrap_or("");
+
+    let valid_date_shape = date_part.len() == 10
+        && date_part.as_bytes().get(4) == Some(&b'-')
+        && date_part.as_bytes().get(7) == Some(&b'-')
+        && date_part
+            .chars()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
+
+    let valid_suffix = name.len() == 10
+        || name
+            .strip_prefix(&format!("{date_part}-"))
+            .map(|suffix| !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit()))
+            .unwrap_or(false);
+
+    valid_date_shape && valid_suffix
+}
+
+fn contains_txt_notes(dir: &Path) -> Result<bool, String> {
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let file_type = entry.file_type().map_err(|e| e.to_string())?;
+
+        if file_type.is_dir() {
+            if contains_txt_notes(&entry.path())? {
+                return Ok(true);
+            }
+        } else if file_type.is_file() && is_valid_note_filename(&entry.path()) {
+            return Ok(true);
+        }
+    }
+
+    Ok(false)
+}
+
+#[tauri::command]
+fn initialize_welcome_note(state: State<AppState>) -> Result<Option<String>, String> {
+    let root = state.notes_dir.lock().map_err(|e| e.to_string())?.clone();
+
+    let settings_path = settings_file()?;
+
+    let mut settings: serde_json::Value = match fs::read_to_string(&settings_path) {
+        Ok(raw) => serde_json::from_str(&raw)
+            .map_err(|e| format!("Could not parse application settings: {e}"))?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            serde_json::json!({})
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+
+    if settings
+        .get("welcome_note_initialized")
+        .and_then(|value| value.as_bool())
+        == Some(true)
+    {
+        return Ok(None);
+    }
+
+    let settings_object = settings
+        .as_object_mut()
+        .ok_or("Application settings must be a JSON object")?;
+
+    if contains_txt_notes(&root)? {
+        settings_object.insert("welcome_note_initialized".into(), serde_json::json!(true));
+        save_app_settings(&settings)?;
+        return Ok(None);
+    }
+
+    let now = Local::now();
+    let dir = root
+        .join(format!("{}", now.year()))
+        .join(now.format("%m-%B").to_string());
+
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
+    let date = now.format("%Y-%m-%d").to_string();
+    let path = dir.join(format!("{date}.txt"));
+
+    let content = concat!(
+        "# Welcome to Nohva!\n\n",
+        "Notes. Ideas. New beginnings.\n\n",
+        "A quiet space for your thoughts, ideas, reminders, and everything worth remembering.\n\n",
+        "No accounts. No cloud dependency. No distractions. Just you and your notes, stored locally on your device.\n\n",
+        "GETTING STARTED\n\n",
+        "Create a new note and start writing. Your changes are saved automatically, and your notes are organised by date so you can easily find them later.\n\n",
+        "Make space for your thoughts."
+    );
+
+    write_note_atomically(&path, content.as_bytes())?;
+    remember_created_at(&root, &path)?;
+
+    settings_object.insert("welcome_note_initialized".into(), serde_json::json!(true));
+
+    save_app_settings(&settings)?;
+
+    Ok(Some(path.to_string_lossy().into_owned()))
 }
 
 #[tauri::command]
@@ -495,6 +636,7 @@ pub fn run() {
             get_notes_dir,
             set_notes_dir,
             create_today_note,
+            initialize_welcome_note,
             list_notes,
             read_note,
             save_note,

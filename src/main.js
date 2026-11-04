@@ -128,5 +128,45 @@ document.addEventListener('keydown', async (e) => {
     $('search').select();
   }
 });
-async function init(){applyTheme(); try{state.root=await invoke('get_notes_dir'); await refreshNotes(); let lastPath=null; try{lastPath=localStorage.getItem('nohva-last-note');}catch(_){} const lastNote=lastPath?state.notes.find(n=>n.path===lastPath):null; const today=state.notes.find(n=>n.date===currentIso()); if(lastNote) await openNote(lastNote.path); else if(today) await openNote(today.path); else await createToday();}catch(e){toast(`Could not start: ${e}`);setSaveState('Storage unavailable');}}
+
+async function init() {
+  applyTheme();
+
+  try {
+    state.root = await invoke('get_notes_dir');
+
+    const welcomePath = await invoke('initialize_welcome_note');
+
+    await refreshNotes();
+
+    if (welcomePath) {
+      await openNote(welcomePath);
+      return;
+    }
+
+    let lastPath = null;
+
+    try {
+      lastPath = localStorage.getItem('nohva-last-note');
+    } catch (_) {}
+
+    const lastNote = lastPath
+      ? state.notes.find(n => n.path === lastPath)
+      : null;
+
+    const today = state.notes.find(n => n.date === currentIso());
+
+    if (lastNote) {
+      await openNote(lastNote.path);
+    } else if (today) {
+      await openNote(today.path);
+    } else {
+      await createToday();
+    }
+  } catch (e) {
+    toast(`Could not start: ${e}`);
+    setSaveState('Storage unavailable');
+  }
+}
+
 init();
