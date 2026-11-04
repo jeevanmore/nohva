@@ -27,6 +27,10 @@ Nohva is a local-first desktop notes application. Notes are stored as ordinary U
 
 On macOS, the application also recognizes the Command key for these shortcuts.
 
+## Screenshot
+
+![Nohva desktop application](screenshots/nohva-main.png)
+
 ## Debian 13 development prerequisites
 
 ```bash
