@@ -208,6 +208,11 @@ function setEditorContent(body, path) {
         contentType: "html",
       });
     }
+
+    // Preserve the loaded document, but discard the previous editor's history.
+    const documentContent = editor.getJSON();
+
+    createEditor(documentContent);
   } finally {
     suppressEditorUpdates = false;
   }
@@ -286,7 +291,11 @@ function updateToolbarState() {
   });
 }
 
-function initializeEditor() {
+function createEditor(content = "") {
+  if (editor) {
+    editor.destroy();
+  }
+
   editor = new Editor({
     element: $("editor"),
 
@@ -300,7 +309,7 @@ function initializeEditor() {
       }),
     ],
 
-    content: "",
+    content,
 
     onUpdate() {
       if (!suppressEditorUpdates) {
@@ -314,6 +323,12 @@ function initializeEditor() {
       updateToolbarState();
     },
   });
+
+  updateToolbarState();
+}
+
+function initializeEditor() {
+  createEditor("");
 
   document.querySelectorAll(".format-button").forEach((button) => {
     // Preserve text selection when clicking toolbar buttons.
@@ -344,6 +359,7 @@ function initializeEditor() {
         case "redo":
           editor.chain().focus().redo().run();
           break;
+
         case "add-row":
           editor.chain().focus().addRowAfter().run();
           break;
@@ -369,8 +385,6 @@ function initializeEditor() {
       updateToolbarState();
     });
   });
-
-  updateToolbarState();
 }
 
 $("table-cancel").addEventListener("click", () => {
@@ -535,7 +549,7 @@ function scheduleSave() {
   state.dirty = true;
   setSaveState("Unsaved changes");
   clearTimeout(state.timer);
-  state.timer = setTimeout(() => saveNote().catch(() => {}), 450);
+  state.timer = setTimeout(() => saveNote().catch(() => {}), 3000);
   updateWordCount();
 }
 let dialogTarget = null;
@@ -733,9 +747,7 @@ async function init() {
 
 //   if (!hasLegacyNotes) return;
 async function handleLegacyNoteMigration() {
-
   const hasLegacyNotes = await invoke("has_legacy_txt_notes");
-
 
   if (!hasLegacyNotes) {
     return;
