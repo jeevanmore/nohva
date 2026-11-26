@@ -11,50 +11,353 @@
       <aside class="sidebar">
         <div class="brand">
           <img class="brand-mark" src="/nohva-icon-32.png" alt="" />
-          <div class="brand-copy"><span class="brand-name">Nohva</span><span class="brand-tagline">Notes. Ideas. New beginnings.</span></div>
+          <div class="brand-copy">
+            <span class="brand-name">Nohva</span
+            ><span class="brand-tagline">Notes. Ideas. New beginnings.</span>
+          </div>
         </div>
         <div class="sidebar-actions">
-          <button id="new-note" class="primary-button" title="New note (Ctrl+N)"><span>＋</span> New note <kbd class="shortcut-hint">Ctrl+N</kbd></button>
-          <label class="search-wrap"><span>⌕</span><input id="search" type="search" placeholder="Search notes… (Ctrl+F)" autocomplete="off"></label>
+          <button
+            id="new-note"
+            class="primary-button"
+            title="New note (Ctrl+N)"
+          >
+            <span>＋</span> New note <kbd class="shortcut-hint">Ctrl+N</kbd>
+          </button>
+
+          <label class="search-wrap"
+            ><span>⌕</span
+            ><input
+              id="search"
+              type="search"
+              placeholder="Search notes… (Ctrl+F)"
+              autocomplete="off"
+          /></label>
         </div>
-        <div class="list-heading"><span>YOUR NOTES</span><button id="today-link" class="text-button">Today</button></div>
+        <div class="list-heading">
+          <span>YOUR NOTES</span
+          ><button id="today-link" class="text-button">Today</button>
+        </div>
         <div id="notes-list" class="notes-list"></div>
         <div class="sidebar-footer">
-          <button id="folder-button" class="utility-button"><span>▱</span> Notes folder</button>
-          <button id="theme-button" class="utility-button"><span>◐</span> Toggle appearance</button>
-          <button id="about-button" class="utility-button"><span>ⓘ</span> About Nohva</button>
+          <button id="folder-button" class="utility-button">
+            <span>▱</span> Notes folder
+          </button>
+          <button id="theme-button" class="utility-button">
+            <span>◐</span> Toggle appearance
+          </button>
+          <button id="about-button" class="utility-button">
+            <span>ⓘ</span> About Nohva
+          </button>
         </div>
       </aside>
       <main class="workspace">
-        <header class="topbar"><div id="breadcrumb" class="breadcrumb">Today <span>/</span> New note</div><div class="top-actions"><span id="save-state" class="save-state">All changes saved</span><button id="open-folder" class="icon-button" title="Open notes folder">↗</button></div></header>
+        <header class="topbar">
+          <div id="breadcrumb" class="breadcrumb">
+            Today <span>/</span> New note
+          </div>
+          <div class="top-actions">
+            <span id="save-state" class="save-state">All changes saved</span
+            ><button
+              id="open-folder"
+              class="icon-button"
+              title="Open notes folder"
+            >
+              ↗
+            </button>
+          </div>
+        </header>
         <section class="editor-shell">
           <div class="date-label" id="date-label"></div>
-          <input id="note-title" class="title-input" type="text" placeholder="Untitled note" maxlength="120" />
-          <textarea id="editor" class="editor" placeholder="Start writing…
+          <input
+            id="note-title"
+            class="title-input"
+            type="text"
+            placeholder="Untitled note"
+            maxlength="120"
+          />
 
-Your notes are saved as plain text files on this device." spellcheck="true"></textarea>
-          <footer class="editor-footer"><span id="file-label">No note selected</span><span id="word-count">0 words</span></footer>
+          <div
+            id="format-toolbar"
+            class="format-toolbar"
+            role="toolbar"
+            aria-label="Text formatting"
+          >
+            <button
+              type="button"
+              class="format-button"
+              data-command="bold"
+              title="Bold (Ctrl+B)"
+            >
+              <strong>B</strong>
+            </button>
+
+            <button
+              type="button"
+              class="format-button"
+              data-command="italic"
+              title="Italic (Ctrl+I)"
+            >
+              <em>I</em>
+            </button>
+
+            <button
+              type="button"
+              class="format-button"
+              data-command="underline"
+              title="Underline (Ctrl+U)"
+            >
+              <u>U</u>
+            </button>
+
+            <span class="toolbar-separator"></span>
+
+            <button
+              type="button"
+              class="format-button"
+              data-command="undo"
+              title="Undo (Ctrl+Z)"
+            >
+              ↶
+            </button>
+
+            <button
+              type="button"
+              class="format-button"
+              data-command="redo"
+              title="Redo (Ctrl+Y)"
+            >
+              ↷
+            </button>
+
+            <span class="toolbar-separator"></span>
+
+            <button
+              type="button"
+              class="format-button"
+              data-command="insert-table"
+              title="Insert table"
+            >
+              ▦
+            </button>
+
+            <button
+              type="button"
+              class="format-button"
+              data-command="add-row"
+              title="Add row below"
+              disabled
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="1.5" y="1.5" width="13" height="9" rx="1" />
+                <path d="M1.5 4.5h13M1.5 7.5h13M5.5 1.5v9M9.5 1.5v9" />
+                <path d="M8 13.5h5M10.5 11v5" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="format-button"
+              data-command="remove-row"
+              title="Remove current row"
+              disabled
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="1.5" y="1.5" width="13" height="9" rx="1" />
+                <path d="M1.5 4.5h13M1.5 7.5h13M5.5 1.5v9M9.5 1.5v9" />
+                <path d="M8 13.5h5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="format-button"
+              data-command="add-column"
+              title="Add column to the right"
+              disabled
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="1.5" y="1.5" width="9" height="13" rx="1" />
+                <path d="M4.5 1.5v13M7.5 1.5v13M1.5 5.5h9M1.5 9.5h9" />
+                <path d="M13.5 5v6M10.5 8h6" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              class="format-button"
+              data-command="remove-column"
+              title="Remove current column"
+              disabled
+            >
+              <svg
+                width="16"
+                height="16"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="1.5" y="1.5" width="9" height="13" rx="1" />
+                <path d="M4.5 1.5v13M7.5 1.5v13M1.5 5.5h9M1.5 9.5h9" />
+                <path d="M10.5 8h5" />
+              </svg>
+            </button>
+          </div>
+
+          <div id="editor" class="editor" aria-label="Note editor"></div>
+          <footer class="editor-footer">
+            <span id="file-label">No note selected</span
+            ><span id="word-count">0 words</span>
+          </footer>
         </section>
       </main>
     </div>
+
+    <dialog id="table-dialog" class="note-dialog">
+      <div class="dialog-content">
+        <h2>Insert table</h2>
+        <p>Choose the number of rows and columns.</p>
+
+        <div class="table-size-inputs">
+          <label>
+            Rows
+            <input
+              id="table-rows"
+              class="dialog-input"
+              type="number"
+              min="1"
+              max="20"
+              value="3"
+            />
+          </label>
+
+          <label>
+            Columns
+            <input
+              id="table-columns"
+              class="dialog-input"
+              type="number"
+              min="1"
+              max="10"
+              value="3"
+            />
+          </label>
+        </div>
+
+        <div class="dialog-actions">
+          <button
+            id="table-cancel"
+            class="dialog-button secondary"
+            type="button"
+          >
+            Cancel
+          </button>
+
+          <button id="table-insert" class="dialog-button" type="button">
+            Insert table
+          </button>
+        </div>
+      </div>
+    </dialog>
+
     <dialog id="about-dialog" class="note-dialog about-dialog">
       <div class="about-content">
         <img src="/nohva-icon-32.png" alt="Nohva icon" class="about-mark" />
         <h2>Nohva</h2>
         <p class="about-tagline">Notes. Ideas. New beginnings.</p>
-        <p class="about-description">A simple, private space for your thoughts. Your notes stay on your device as ordinary text files.</p>
+        <p class="about-description">
+          A simple, private space for your thoughts. Your notes stay on your
+          device as ordinary text files.
+        </p>
         <p class="about-version">Version 0.2.0</p>
-        <div class="dialog-actions"><button id="about-close" class="dialog-button" type="button">Close</button></div>
+        <div class="dialog-actions">
+          <button id="about-close" class="dialog-button" type="button">
+            Close
+          </button>
+        </div>
       </div>
     </dialog>
     <dialog id="note-dialog" class="note-dialog">
       <div class="dialog-content">
         <h2 id="dialog-title">Rename note</h2>
         <p id="dialog-message"></p>
-        <input id="rename-input" class="dialog-input" type="text" maxlength="120" autocomplete="off" />
+        <input
+          id="rename-input"
+          class="dialog-input"
+          type="text"
+          maxlength="120"
+          autocomplete="off"
+        />
         <div class="dialog-actions">
-          <button id="dialog-cancel" class="dialog-button secondary" type="button">Cancel</button>
-          <button id="dialog-confirm" class="dialog-button" type="button">Save title</button>
+          <button
+            id="dialog-cancel"
+            class="dialog-button secondary"
+            type="button"
+          >
+            Cancel
+          </button>
+          <button id="dialog-confirm" class="dialog-button" type="button">
+            Save title
+          </button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="migration-dialog" class="note-dialog">
+      <div class="dialog-content">
+        <h2>Upgrade your notes?</h2>
+
+        <p>
+          Nohva now uses Markdown files (.md) for notes. Your existing text
+          notes (.txt) can be migrated to the new format.
+        </p>
+
+        <p>
+          Your note contents and creation dates will be preserved. Existing
+          Markdown notes will not be overwritten. Notes with filename conflicts
+          will be skipped.
+        </p>
+
+        <div class="dialog-actions">
+          <button
+            id="migration-later"
+            class="dialog-button secondary"
+            type="button"
+          >
+            Later
+          </button>
+
+          <button id="migration-confirm" class="dialog-button" type="button">
+            Migrate notes
+          </button>
         </div>
       </div>
     </dialog>

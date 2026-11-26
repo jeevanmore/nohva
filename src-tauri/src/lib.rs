@@ -28,6 +28,11 @@ struct NoteData {
     title: String,
     body: String,
 }
+#[derive(Serialize)]
+struct MigrationResult {
+    migrated: usize,
+    skipped: usize,
+}
 
 fn write_note_atomically(path: &Path, content: &[u8]) -> Result<(), String> {
     let mut file = AtomicWriteFile::open(path)
@@ -76,8 +81,10 @@ fn default_notes_dir() -> Result<PathBuf, String> {
 
 fn safe_note_path(root: &Path, supplied: &str) -> Result<PathBuf, String> {
     let candidate = PathBuf::from(supplied);
-    if candidate.extension().and_then(|s| s.to_str()) != Some("txt") {
-        return Err("Only .txt note files are supported".into());
+    let extension = candidate.extension().and_then(|s| s.to_str());
+
+    if !matches!(extension, Some("txt") | Some("md")) {
+        return Err("Only .txt and .md note files are supported".into());
     }
     let canonical_root = root.canonicalize().map_err(|e| e.to_string())?;
     let canonical_candidate = if candidate.is_absolute() {
@@ -177,7 +184,7 @@ fn portable_metadata_key(root: &Path, key: &str) -> Result<String, String> {
 
     let portable = parts.join("/");
 
-    if !portable.ends_with(".txt") {
+    if !portable.ends_with(".txt") && !portable.ends_with(".md") {
         return Err(format!("Invalid metadata filename: {key}"));
     }
 
@@ -270,44 +277,78 @@ fn remember_created_at(root: &Path, path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn create_today_note(state: State<AppState>) -> Result<String, String> {
-    let root = state.notes_dir.lock().map_err(|e| e.to_string())?.clone();
+fn create_today_note_with_extension(
+    root: &Path,
+    extension: &str,
+) -> Result<String, String> {
+    if !matches!(extension, "txt" | "md") {
+        return Err("Unsupported note format".into());
+    }
+
     let now = Local::now();
     let dir = root
         .join(format!("{}", now.year()))
         .join(now.format("%m-%B").to_string());
+
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+
     let date = now.format("%Y-%m-%d").to_string();
 
-    // Keep the original first note name for compatibility, then number
-    // additional notes for the same day: YYYY-MM-DD-002.txt, etc.
-    let first = dir.join(format!("{date}.txt"));
-    if !first.exists() {
-        fs::OpenOptions::new()
+    // Check both formats when determining the daily note number.
+    let first_txt = dir.join(format!("{date}.txt"));
+    let first_md = dir.join(format!("{date}.md"));
+
+    if !first_txt.exists() && !first_md.exists() {
+        let first = dir.join(format!("{date}.{extension}"));
+
+        match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&first)
-            .map_err(|e| e.to_string())?;
-        remember_created_at(&root, &first)?;
-        return Ok(first.to_string_lossy().into_owned());
+        {
+            Ok(_) => {
+                remember_created_at(root, &first)?;
+                return Ok(first.to_string_lossy().into_owned());
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.to_string()),
+        }
     }
 
     for number in 2u32..=9999 {
-        let path = dir.join(format!("{date}-{number:03}.txt"));
+        let base = format!("{date}-{number:03}");
+
+        let txt_path = dir.join(format!("{base}.txt"));
+        let md_path = dir.join(format!("{base}.md"));
+
+        // Never reuse a number occupied by either note format.
+        if txt_path.exists() || md_path.exists() {
+            continue;
+        }
+
+        let path = dir.join(format!("{base}.{extension}"));
+
         match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&path)
         {
             Ok(_) => {
-                remember_created_at(&root, &path)?;
+                remember_created_at(root, &path)?;
                 return Ok(path.to_string_lossy().into_owned());
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(error) => return Err(error.to_string()),
         }
     }
+
     Err("Too many notes created for today".into())
+}
+
+#[tauri::command]
+fn create_today_note(state: State<AppState>) -> Result<String, String> {
+    let root = state.notes_dir.lock().map_err(|e| e.to_string())?.clone();
+    create_today_note_with_extension(&root, "md")
 }
 
 fn save_app_settings(value: &serde_json::Value) -> Result<(), String> {
@@ -330,7 +371,10 @@ fn save_app_settings(value: &serde_json::Value) -> Result<(), String> {
 }
 
 fn is_valid_note_filename(path: &Path) -> bool {
-    if path.extension().and_then(|s| s.to_str()) != Some("txt") {
+    if !matches!(
+        path.extension().and_then(|s| s.to_str()),
+        Some("txt") | Some("md")
+    ) {
         return false;
     }
 
@@ -369,6 +413,130 @@ fn contains_txt_notes(dir: &Path) -> Result<bool, String> {
     }
 
     Ok(false)
+}
+
+#[tauri::command]
+fn has_legacy_txt_notes(state: State<AppState>) -> Result<bool, String> {
+    let root = state.notes_dir.lock().map_err(|e| e.to_string())?;
+
+
+    let result = contains_txt_notes(&root)?;
+
+
+    Ok(result)
+}
+
+fn migrate_txt_notes(root: &Path) -> Result<(usize, usize), String> {
+    let mut txt_files = Vec::new();
+
+    fn collect_txt_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
+        for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let path = entry.path();
+
+            if path.is_dir() {
+                collect_txt_files(&path, files)?;
+            } else if path.is_file()
+                && path.extension().and_then(|s| s.to_str()) == Some("txt")
+                && is_valid_note_filename(&path)
+            {
+                files.push(path);
+            }
+        }
+
+        Ok(())
+    }
+
+    collect_txt_files(root, &mut txt_files)?;
+
+    let mut migrated = 0usize;
+    let mut skipped = 0usize;
+    let mut metadata = load_note_metadata(root)?;
+
+    for txt_path in txt_files {
+        let md_path = txt_path.with_extension("md");
+
+        // Never overwrite an existing Markdown note.
+        if md_path.exists() {
+            skipped += 1;
+            continue;
+        }
+
+        let txt_relative = txt_path
+            .strip_prefix(root)
+            .map_err(|e| e.to_string())?;
+
+        let md_relative = md_path
+            .strip_prefix(root)
+            .map_err(|e| e.to_string())?;
+
+        let txt_key = portable_metadata_key(
+            root,
+            txt_relative.to_str().ok_or("Invalid metadata path")?,
+        )?;
+
+        let md_key = portable_metadata_key(
+            root,
+            md_relative.to_str().ok_or("Invalid metadata path")?,
+        )?;
+
+        // Rename the file instead of copying it.
+        fs::rename(&txt_path, &md_path).map_err(|e| {
+            format!(
+                "Could not rename {} to {}: {e}",
+                txt_path.display(),
+                md_path.display()
+            )
+        })?;
+
+        // Move the metadata entry while preserving its timestamp.
+        let original_timestamp = metadata.remove(&txt_key);
+
+        if let Some(timestamp) = &original_timestamp {
+            metadata.insert(md_key.clone(), timestamp.clone());
+        }
+
+        // Save metadata after the rename.
+        if let Err(error) = save_note_metadata(root, &metadata) {
+            // Restore metadata in memory.
+            metadata.remove(&md_key);
+
+            if let Some(timestamp) = original_timestamp {
+                metadata.insert(txt_key.clone(), timestamp);
+            }
+
+            // Attempt to roll the file rename back.
+            if let Err(rollback_error) = fs::rename(&md_path, &txt_path) {
+                return Err(format!(
+                    "Metadata update failed: {error}. \
+                     Additionally, rollback failed: {rollback_error}. \
+                     The migrated file remains at {}",
+                    md_path.display()
+                ));
+            }
+
+            return Err(format!(
+                "Metadata update failed; file was restored to {}: {error}",
+                txt_path.display()
+            ));
+        }
+
+        migrated += 1;
+    }
+
+    Ok((migrated, skipped))
+}
+
+#[tauri::command]
+fn migrate_txt_notes_command(state: State<AppState>) -> Result<MigrationResult, String> {
+    let root = state.notes_dir.lock().map_err(|e| e.to_string())?;
+
+    let (migrated, skipped) = migrate_txt_notes(&root)?;
+
+    Ok(MigrationResult {
+        migrated,
+        skipped,
+    })
 }
 
 #[tauri::command]
@@ -412,7 +580,7 @@ fn initialize_welcome_note(state: State<AppState>) -> Result<Option<String>, Str
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
     let date = now.format("%Y-%m-%d").to_string();
-    let path = dir.join(format!("{date}.txt"));
+    let path = dir.join(format!("{date}.md"));
 
     let content = concat!(
         "# Welcome to Nohva!\n\n",
@@ -440,6 +608,7 @@ fn list_notes(state: State<AppState>) -> Result<Vec<NoteSummary>, String> {
     let mut output = Vec::new();
     let mut note_metadata = load_note_metadata(&root)?;
     let mut metadata_changed = false;
+
     fn walk(
         dir: &Path,
         root: &Path,
@@ -450,64 +619,56 @@ fn list_notes(state: State<AppState>) -> Result<Vec<NoteSummary>, String> {
         for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
             let entry = entry.map_err(|e| e.to_string())?;
             let path = entry.path();
+
             if path.is_dir() {
                 walk(&path, root, out, note_metadata, metadata_changed)?;
-            } else if path.extension().and_then(|s| s.to_str()) == Some("txt") {
+            } else if is_valid_note_filename(&path) {
                 let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
-                // Accept both YYYY-MM-DD.txt and numbered daily notes such as
-                // YYYY-MM-DD-002.txt. The date remains the first 10 characters.
                 let date_part = name.get(..10).unwrap_or("");
-                let valid_date_shape = date_part.len() == 10
-                    && date_part.as_bytes().get(4) == Some(&b'-')
-                    && date_part.as_bytes().get(7) == Some(&b'-')
-                    && date_part
-                        .chars()
-                        .enumerate()
-                        .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit());
-                let valid_suffix = name.len() == 10
-                    || name
-                        .strip_prefix(&format!("{date_part}-"))
-                        .map(|suffix| {
-                            !suffix.is_empty() && suffix.chars().all(|c| c.is_ascii_digit())
-                        })
-                        .unwrap_or(false);
-                if valid_date_shape && valid_suffix {
-                    let content = fs::read_to_string(&path)
-                        .map_err(|e| format!("Could not read {}: {}", path.display(), e))?;
-                    // Use filesystem birth/creation time, not modified time, so editing
-                    // a note never changes the time shown in the sidebar.
-                    let relative = path.strip_prefix(root).map_err(|e| e.to_string())?;
-                    let key = portable_metadata_key(
-                        root,
-                        relative.to_str().ok_or("Invalid metadata path")?,
-                    )?;
-                    let created_at =
-                        if let Some(value) = note_metadata.get(&key).and_then(|v| v.as_u64()) {
-                            Some(value)
-                        } else {
-                            let value = fs::metadata(&path)
-                                .ok()
-                                .and_then(|metadata| metadata.created().ok())
-                                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-                                .map(|duration| duration.as_millis() as u64);
-                            if let Some(value) = value {
-                                note_metadata.insert(key, serde_json::json!(value));
-                                *metadata_changed = true;
-                            }
-                            value
-                        };
-                    out.push(NoteSummary {
-                        date: date_part.to_string(),
-                        path: path.to_string_lossy().into_owned(),
-                        content,
-                        created_at,
-                    });
-                }
+
+                let content = fs::read_to_string(&path)
+                    .map_err(|e| format!("Could not read {}: {}", path.display(), e))?;
+
+                // Use filesystem birth/creation time, not modified time,
+                // so editing a note never changes its sidebar creation time.
+                let relative = path.strip_prefix(root).map_err(|e| e.to_string())?;
+
+                let key = portable_metadata_key(
+                    root,
+                    relative.to_str().ok_or("Invalid metadata path")?,
+                )?;
+
+                let created_at =
+                    if let Some(value) = note_metadata.get(&key).and_then(|v| v.as_u64()) {
+                        Some(value)
+                    } else {
+                        let value = fs::metadata(&path)
+                            .ok()
+                            .and_then(|metadata| metadata.created().ok())
+                            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                            .map(|duration| duration.as_millis() as u64);
+
+                        if let Some(value) = value {
+                            note_metadata.insert(key, serde_json::json!(value));
+                            *metadata_changed = true;
+                        }
+
+                        value
+                    };
+
+                out.push(NoteSummary {
+                    date: date_part.to_string(),
+                    path: path.to_string_lossy().into_owned(),
+                    content,
+                    created_at,
+                });
             }
         }
+
         let _ = root;
         Ok(())
     }
+
     walk(
         &root,
         &root,
@@ -515,10 +676,13 @@ fn list_notes(state: State<AppState>) -> Result<Vec<NoteSummary>, String> {
         &mut note_metadata,
         &mut metadata_changed,
     )?;
+
     if metadata_changed {
         save_note_metadata(&root, &note_metadata)?;
     }
+
     output.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.path.cmp(&b.path)));
+
     Ok(output)
 }
 
@@ -635,6 +799,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_notes_dir,
             set_notes_dir,
+            has_legacy_txt_notes,
+            migrate_txt_notes_command,
             create_today_note,
             initialize_welcome_note,
             list_notes,
@@ -646,4 +812,132 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running DailyNotes");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn create_test_dir(name: &str) -> PathBuf {
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+
+        let path = std::env::temp_dir().join(format!(
+            "nohva-migration-test-{name}-{}-{unique}",
+            std::process::id()
+        ));
+
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn migrates_txt_note_and_preserves_content_and_timestamp() {
+        let root = create_test_dir("basic");
+        let relative = PathBuf::from("2026/11-November/2026-11-25.txt");
+
+        let txt_path = root.join(&relative);
+        fs::create_dir_all(txt_path.parent().unwrap()).unwrap();
+
+        let original = "# Existing Note\n\nThis is existing content.\n\nAnother paragraph.\n";
+        fs::write(&txt_path, original).unwrap();
+
+        let mut metadata = serde_json::Map::new();
+        metadata.insert(
+            "2026/11-November/2026-11-25.txt".into(),
+            serde_json::json!(123456789),
+        );
+        save_note_metadata(&root, &metadata).unwrap();
+
+        let (migrated, skipped) = migrate_txt_notes(&root).unwrap();
+
+        let md_path = txt_path.with_extension("md");
+
+        assert_eq!(migrated, 1);
+        assert_eq!(skipped, 0);
+        assert!(!txt_path.exists());
+        assert!(md_path.exists());
+        assert_eq!(fs::read_to_string(&md_path).unwrap(), original);
+
+        let updated_metadata = load_note_metadata(&root).unwrap();
+
+        assert_eq!(
+            updated_metadata
+                .get("2026/11-November/2026-11-25.md")
+                .and_then(|v| v.as_u64()),
+            Some(123456789)
+        );
+
+        assert!(!updated_metadata.contains_key("2026/11-November/2026-11-25.txt"));
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn skips_existing_markdown_without_overwriting_either_file() {
+        let root = create_test_dir("collision");
+
+        let txt_path = root.join("2026-11-25.txt");
+        let md_path = root.join("2026-11-25.md");
+
+        let txt_content = "Original text note";
+        let md_content = "Existing Markdown note";
+
+        fs::write(&txt_path, txt_content).unwrap();
+        fs::write(&md_path, md_content).unwrap();
+
+        let (migrated, skipped) = migrate_txt_notes(&root).unwrap();
+
+        assert_eq!(migrated, 0);
+        assert_eq!(skipped, 1);
+        assert_eq!(fs::read_to_string(&txt_path).unwrap(), txt_content);
+        assert_eq!(fs::read_to_string(&md_path).unwrap(), md_content);
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn migrates_notes_in_nested_directories() {
+        let root = create_test_dir("nested");
+
+        let txt_path = root
+            .join("2026")
+            .join("11-November")
+            .join("2026-11-25-002.txt");
+
+        fs::create_dir_all(txt_path.parent().unwrap()).unwrap();
+        fs::write(&txt_path, "# Nested Note\n\nNested content").unwrap();
+
+        let (migrated, skipped) = migrate_txt_notes(&root).unwrap();
+
+        assert_eq!(migrated, 1);
+        assert_eq!(skipped, 0);
+        assert!(txt_path.with_extension("md").exists());
+        assert!(!txt_path.exists());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn migration_is_safe_to_run_again() {
+        let root = create_test_dir("repeat");
+
+        let txt_path = root.join("2026-11-25.txt");
+        fs::write(&txt_path, "# Repeat Test\n\nContent").unwrap();
+
+        let first = migrate_txt_notes(&root).unwrap();
+        let second = migrate_txt_notes(&root).unwrap();
+
+        assert_eq!(first, (1, 0));
+        assert_eq!(second, (0, 0));
+
+        assert!(!txt_path.exists());
+        assert!(txt_path.with_extension("md").exists());
+
+        fs::remove_dir_all(root).unwrap();
+    }
+
 }
